@@ -1,7 +1,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import bcrypt from 'bcryptjs';
-import { generateToken, authenticate } from '../src/middlewares/auth.js';
+import jwt from 'jsonwebtoken';
 import {
   registerSchema,
   loginSchema,
@@ -9,6 +11,10 @@ import {
   taskCreateSchema,
   reminderCreateSchema,
 } from '../src/validators/schemas.js';
+
+// auth.js needs a secret when it loads, so set one for the tests first.
+process.env.JWT_SECRET = 'test-only-secret';
+const { generateToken, authenticate } = await import('../src/middlewares/auth.js');
 
 describe('Kee Backend Unit Tests', () => {
   describe('Password Hashing with bcrypt', () => {
@@ -59,6 +65,29 @@ describe('Kee Backend Unit Tests', () => {
       authenticate(req, res, next);
       assert.strictEqual(statusSent, 401);
       assert.strictEqual(jsonSent.success, false);
+    });
+
+    test('rejects a token signed with a different secret', () => {
+      const token = jwt.sign({ userId: '1' }, 'some-other-secret');
+      let statusSent = null;
+      const res = { status(code) { statusSent = code; return this; }, json() { return this; } };
+
+      authenticate({ headers: { authorization: `Bearer ${token}` } }, res, () => assert.fail('should not pass'));
+      assert.strictEqual(statusSent, 401);
+    });
+
+    test('refuses to load without JWT_SECRET', () => {
+      const env = { ...process.env };
+      delete env.JWT_SECRET;
+      const authUrl = new URL('../src/middlewares/auth.js', import.meta.url).href;
+      // Run outside the project folder so a local .env is not picked up.
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', `await import('${authUrl}')`], {
+        cwd: tmpdir(),
+        env,
+        encoding: 'utf8',
+      });
+      assert.notStrictEqual(result.status, 0);
+      assert.match(result.stderr, /JWT_SECRET is not set/);
     });
   });
 

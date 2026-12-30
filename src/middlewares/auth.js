@@ -1,6 +1,12 @@
+// Loads .env before JWT_SECRET is read below: imports run before any code in index.js.
+import 'dotenv/config';
 import jwt from 'jsonwebtoken';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'kee_super_secret_jwt_key_default_change_in_production';
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET is not set. Add it to .env or the server settings before starting Kee.');
+}
 
 export function authenticate(req, res, next) {
   const authHeader = req.headers.authorization;
